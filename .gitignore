@@ -1,0 +1,16 @@
+# Ham kişisel veriler (Instagram, Google Takeout) ASLA yüklenmez
+data/raw/*
+!data/raw/.gitkeep
+*.zip
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# Sistem dosyaları
+.DS_Store
+Thumbs.db
