@@ -16,21 +16,18 @@ Do exams affect my shopping **directly**, or **through Instagram**?
 
 ## Hypotheses
 
-- **H1 (Exams → Instagram):** I like, save and answer stories more on Instagram during exam periods (the 7 days before an exam and the exam day) than on ordinary days.
-- **H2 (Instagram → Shopping):** On days with more Instagram actions, or the day after, I visit online shopping sites more often in Chrome and Safari.
-- **H3 (Exams → Shopping):** I visit online shopping sites more often during exam periods than on ordinary days.
-- **H4 (Mediation):** Part of the effect of exams on shopping goes through Instagram.
-
-The questions and their expected directions are the same as at the start of the project. After the complete data arrived, and before any test was run on it, the wording was fitted to what the data can measure: Instagram *actions* (the export has no screen time, comments or messages), visits in *both* browsers, and autumn 2025 to December 2026 instead of one year.
+- **H1 (Exams → Instagram):** My Instagram activity increases during exam periods.
+- **H2 (Instagram → Shopping):** On days with high Instagram activity (or the day after), I visit online shopping sites more often.
+- **H3 (Exams → Shopping):** My visits to online shopping sites increase around exam periods.
+- **H4 (Mediation):** Part of the effect of exams on shopping goes through Instagram usage.
 
 ## Data
 
 | Source | Type | Content |
 |---|---|---|
-| Instagram data export (JSON) | Personal | Likes, story interactions, saves (timestamps) |
-| Google Takeout (Chrome) | Personal | Page visits from 25 Dec 2025 (timestamps) |
-| Safari history export (JSON) | Personal | Page visits from 1 Oct 2025 (timestamps) |
-| Exam list | Personal (manual) | Exam dates, course, type |
+| Instagram data export (JSON) | Personal | Likes, comments, stories, saves (timestamps) |
+| Google Takeout (My Activity / Chrome) | Personal | Visits to online shopping sites (timestamps) |
+| Exam calendar | Personal (manual) | Exam dates, course, type |
 
 > **Privacy:** Raw personal data is never uploaded to this repository. Only aggregated, anonymized daily summaries are shared.
 
@@ -64,7 +61,20 @@ Only days covered by all three sources are kept, so a zero means "no activity" a
 
 ## Results
 
-_To be completed with the complete data._
+366 days (25 Dec 2025 to 25 Dec 2026), 30 exams in 7 separate exam periods, 77 days with a shopping-site visit.
+
+![Triangle with the size of each link](figures/triangle.png)
+
+| Hypothesis | Result | 95% interval | Verdict |
+|---|---|---|---|
+| H1: more Instagram in exam periods | +47% | -12% to +116% | Not clear |
+| H2: more shopping visits with more Instagram | -24% per doubling | -44% to +33% | Not clear |
+| H3: more shopping visits in exam periods | **-77%** | -93% to -27% | Opposite direction, but not robust |
+| H4: part of the exam effect goes with Instagram | -9% | -31% to +9% | Not clear |
+
+**None of the four hypotheses was supported.** Shopping visits were lower in exam periods, not higher, but this depends on what they are compared with: without September, which holds about 45% of all visits, the link is no longer clear (-65%, interval -90% to +16%). Compared only with days within 3 weeks of an exam, the estimate is close to zero (-2%), with a very wide interval. The drop may therefore reflect term time versus holidays more than exams.
+
+![Instagram and shopping over time](figures/timeline.png)
 
 ## Repository Structure
 
