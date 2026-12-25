@@ -1,8 +1,6 @@
 """Test H1-H4 on data/processed/daily.csv.
 
 Usage: python src/analyze.py      (after src/build_daily.py)
-For Chrome and Safari together:
-    python src/analyze.py --daily data/processed/daily_combined.csv --out data/processed/results_combined.csv --no-figures
 
 Model: Poisson regression on daily counts, so every effect reads as a percent
 change. All models control for weekday, holidays, campaign days and a slow trend.
@@ -28,11 +26,18 @@ import statsmodels.api as sm
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_OUTCOME = "shop_visits"
 # The same tests on other shopping measures, to see if the answer depends on the choice.
-OTHER_OUTCOMES = ["shop_day", "shop_sessions", "shop_minutes_est", "shop_searches"]
+OTHER_OUTCOMES = ["shop_sessions", "shop_minutes_est", "shop_searches"]
 # The main test again on fewer days or with one more control. Name -> (days to keep, extra control).
 NEAR_EXAM_DAYS = 21
+
+
+def _month(daily):
+    return daily.index.to_period("M")
+
+
 CHECKS = {
-    "without September": (lambda d: d.index.month != 9, None),
+    "without busiest month": (lambda d: _month(d) != d[MAIN_OUTCOME].groupby(_month(d)).sum().idxmax(), None),
+    "only Chrome period": (lambda d: d["chrome_covered"] == 1, None),
     "only days near exams": (
         lambda d: (d["days_to_next_exam"] <= NEAR_EXAM_DAYS) | (d["days_since_last_exam"] <= NEAR_EXAM_DAYS), None),
     "same computer use": (lambda d: d["other_visits"].notna(), "other_visits"),
@@ -65,8 +70,6 @@ def model_table(daily):
         table[f"weekday_{day}"] = (daily["weekday"] == day).astype(float)
     table["is_holiday"] = daily["is_holiday"].astype(float)
     table["is_campaign_day"] = daily["is_campaign_day"].astype(float)
-    if "safari_covered" in daily:       # days seen by two browsers show more shopping
-        table["safari_covered"] = daily["safari_covered"].astype(float)
     trend = np.linspace(-1, 1, len(daily))
     table["trend"], table["trend_squared"] = trend, trend ** 2
     return sm.add_constant(table)
@@ -82,7 +85,7 @@ def fit(y, x):
 def estimate(table, instagram, shopping):
     """All effects on the log scale, from one set of days."""
     without_ig = table.drop(columns=IG)
-    on_instagram = fit(instagram, without_ig.drop(columns="safari_covered", errors="ignore"))
+    on_instagram = fit(instagram, without_ig)
     total = fit(shopping, without_ig)
     direct = fit(shopping, table)
     return {

@@ -141,26 +141,31 @@ class PipelineTest(unittest.TestCase):
         history = [{"url": url, "time_usec": seconds(time) * 1_000_000, "visit_count": 1} for time, url in pages]
         self.write_zip(name, {"Safari/History.json": {"metadata": {"browser_name": "Safari"}, "history": history}})
 
-    def test_safari_stays_out_of_the_chrome_table(self):
+    def test_safari_visits_are_added(self):
         before = self.build()
-        self.assertIsNone(build_daily.build_combined(self.raw, before))
-        self.add_safari("safari.zip", [("2026-03-05T09:00:00", "https://www.trendyol.com/x")])
-        pd.testing.assert_frame_equal(before, self.build())
-
-    def test_combined_table(self):
-        shop, small = "https://www.zara.com/tr/phone", "https://smallshop.com/products/1"
-        self.add_safari("phone.zip", [("2026-03-04T09:00:00", "https://example.com/a"), ("2026-03-05T09:00:00", shop)])
+        shop = "https://www.zara.com/tr/phone"
+        self.add_safari("phone.zip", [("2026-03-05T18:00:00", shop), ("2026-03-08T09:00:00", shop)])
         self.add_safari("mac.zip", [
-            ("2026-03-05T09:00:00", shop),                          # same page in both exports
-            ("2026-03-06T09:00:00", small),
-            ("2026-03-18T09:00:00", "https://example.com/b"),       # after a 12-day gap
+            ("2026-03-05T18:00:00", shop),                          # same visit in both exports
+            ("2026-03-06T09:00:00", "https://smallshop.com/products/1"),
         ])
-        combined = build_daily.build_combined(self.raw, self.build())
-        self.assertEqual(combined.index[combined["safari_covered"] == 1].day.tolist(), [4, 5, 6, 18])
-        self.assertEqual(combined.loc["2026-03-05", ["shop_visits_chrome", "shop_visits_safari", "shop_visits"]].tolist(),
-                         [3, 1, 4])
-        self.assertEqual(combined.loc["2026-03-06", "shop_visits_safari"], 1)
-        self.assertTrue(pd.isna(combined.loc["2026-03-10", "shop_visits_safari"]))
+        after = self.build()
+        self.assertEqual(after.loc["2026-03-05", "shop_visits"], before.loc["2026-03-05", "shop_visits"] + 1)
+        self.assertEqual(after.loc["2026-03-08", "shop_visits"], 1)     # a repeated page is a new visit
+        self.assertEqual(after.loc["2026-03-06", "shop_visits"], 1)
+
+    def test_safari_extends_the_days_before_chrome(self):
+        self.add_safari("mac.zip", [("2026-02-26T09:00:00", "https://example.com/a")])
+        self.exams.write_text("tarih,ders_adi,sinav_turu,not\n2026-03-10,A,Final,90\n")
+        liked = {"x": [{"timestamp": seconds("2026-02-25T10:00:00")}]}
+        self.write_zip("more_instagram.zip", {"likes/liked_posts.json": liked})
+        daily = self.build()
+        self.assertEqual(str(daily.index[0].date()), "2026-02-26")
+        self.assertEqual(daily.index[daily["chrome_covered"] == 0].strftime("%m-%d").tolist(), ["02-26", "02-27", "02-28"])
+
+    def test_grades_are_never_kept(self):
+        self.exams.write_text("tarih,ders_adi,sinav_turu,not\n2026-03-10,A,Final,90\n")
+        self.assertEqual(list(build_daily.load_exams(self.exams).columns), ["date", "course", "type"])
 
     def test_days_and_exam_columns(self):
         daily = self.build()

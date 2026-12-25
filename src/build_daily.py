@@ -1,8 +1,9 @@
 """Build data/processed/daily.csv: one row per day, counts only.
 
-If data/raw also has Safari exports, daily_combined.csv counts shopping in both browsers.
+Shopping is counted in Chrome and Safari together.
 
-Usage: put the Google Takeout and Instagram exports (zips are fine) in data/raw, then
+Usage: put the Google Takeout, Safari and Instagram exports (zips are fine) and the
+exam list sinavlar.csv in data/raw, then
     python src/build_daily.py
 """
 import argparse
@@ -20,20 +21,22 @@ from shopping_sites import shop_hosts
 ROOT = Path(__file__).resolve().parents[1]
 DAYS_BEFORE_EXAM = 7    # exam period = 7 days before an exam, and the exam day
 DAYS_AFTER_EXAM = 3     # post-exam period = the 3 days after, if no exam is near
+MAX_QUIET_DAYS = 4      # more days than this without any page is reported as a gap
+# The exam list may have Turkish headers. Any other column, such as grades, is dropped.
+EXAM_HEADERS = {"tarih": "date", "ders_adi": "course", "sinav_turu": "type"}
 
 
 def load_exams(path):
     exams = pd.read_csv(path, sep=None, engine="python", encoding="utf-8-sig", dtype=str).dropna(how="all")
+    exams = exams.rename(columns=EXAM_HEADERS)
     missing = {"date", "course", "type"} - set(exams.columns)
     if missing:
-        raise SystemExit(f"exam_calendar.csv is missing column(s): {', '.join(sorted(missing))}")
+        raise SystemExit(f"The exam list is missing column(s): {', '.join(sorted(missing))}")
     dates = pd.to_datetime(exams["date"].str.strip(), format="%Y-%m-%d", errors="coerce")
     if dates.isna().any():
         bad = ", ".join(exams.loc[dates.isna(), "date"].fillna("(empty)"))
-        raise SystemExit(f"exam_calendar.csv: dates must look like 2026-01-10. Fix: {bad}")
-    if exams["course"].isin(["COURSE101", "COURSE102"]).any():
-        print("WARNING: exam_calendar.csv still has the example courses COURSE101/COURSE102.")
-    return exams.assign(date=dates).sort_values("date")
+        raise SystemExit(f"Exam list: dates must look like 2026-01-10. Fix: {bad}")
+    return exams.assign(date=dates)[["date", "course", "type"]].sort_values("date")
 
 
 def exam_columns(days, exams):
@@ -71,23 +74,43 @@ def _is_campaign(day):
     )
 
 
+def load_browsing(raw_dir):
+    """Visits and searches from both browsers, and the first day Chrome covers."""
+    chrome, safari = parse_google.load_events(raw_dir), parse_safari.load_events(raw_dir)
+    events = pd.concat([chrome, safari] if len(safari) else [chrome]).sort_values("time").reset_index(drop=True)
+    # Small shops are not in the site list; recognise them by their product or cart pages.
+    host = events["key"].str.split("/").str[0]
+    small_shop = (events["kind"] == "visit") & events["site"].isna() & host.isin(shop_hosts(events["key"]))
+    events["site"] = events["site"].where(~small_shop, host)
+    span = parse_google.coverage(chrome)["visits"]
+    return events, span[0] if span else None
+
+
+def report_gaps(events):
+    active = pd.Series(events["time"].dt.tz_localize(None).dt.normalize().unique()).sort_values()
+    quiet = active.diff().dt.days - 1
+    for day, length in zip(active[quiet > MAX_QUIET_DAYS], quiet[quiet > MAX_QUIET_DAYS]):
+        print(f"WARNING: no browsing at all in the {int(length)} days before {day.date()}. Missing data?")
+
+
 def build(raw_dir, exam_path):
     exams = load_exams(exam_path)
-    google = parse_google.load_events(raw_dir)
+    google, chrome_start = load_browsing(raw_dir)
+    report_gaps(google)
     instagram = parse_instagram.load_events(raw_dir)
 
     shop, ig = parse_google.daily_shopping(google), parse_instagram.daily_instagram(instagram)
     google_range, ig_range = parse_google.coverage(google), parse_instagram.coverage(instagram)
     active = ig_range[ig_range.index.isin(parse_instagram.ACTIVE)]
     if google_range["visits"] is None:
-        raise SystemExit("Takeout has no Chrome history. Select Chrome, or My Activity > Chrome, and export again.")
+        raise SystemExit("No browser history found. Export Chrome from Takeout, or the Safari history, again.")
     if active.empty:
         raise SystemExit("The Instagram export has no likes, comments, stories or saves.")
 
     print("\nDays covered by each source:")
     for label, span in google_range.items():
         if span:
-            print(f"  google {label:<22}{span[0].date()} to {span[1].date()}")
+            print(f"  browser {label:<21}{span[0].date()} to {span[1].date()}")
     for label, row in ig_range.iterrows():
         print(f"  {label:<29}{row['min'].date()} to {row['max'].date()}  ({row['size']} actions)")
     print(f"  exams{'':<24}{exams['date'].min().date()} to {exams['date'].max().date()}  ({len(exams)} exams)")
@@ -117,56 +140,20 @@ def build(raw_dir, exam_path):
         covered = (days >= span[0]) & (days <= span[1]) if span else np.zeros(len(days), bool)
         daily[column] = daily[column].where(covered)
 
+    daily["chrome_covered"] = ((days >= chrome_start) if chrome_start is not None else np.zeros(len(days), bool)).astype(int)
     return daily.join(exam_columns(days, exams)).join(calendar_columns(days))
-
-
-def build_combined(raw_dir, daily):
-    """The same days with shopping pages from Chrome and Safari, or None without Safari.
-
-    shop_visits is the sum of both browsers; shop_day is 1 if there was any. shop_day
-    is the fairer measure, because Safari keeps only the last visit to each page.
-    Days without Safari data are empty in shop_visits_safari, and safari_covered = 0,
-    so the model can tell them apart from days without shopping.
-    """
-    safari = parse_safari.load_events(raw_dir)
-    if safari.empty:
-        return None
-    chrome = parse_google.load_events(raw_dir)
-    hosts = shop_hosts(pd.concat([chrome["key"], safari["key"]]))
-
-    def shopping_per_day(events):
-        visits = events[events["kind"] == "visit"]
-        shopping = visits[visits["site"].notna() | visits["key"].str.split("/").str[0].isin(hosts)]
-        dates = shopping["time"].dt.tz_localize(None).dt.normalize()
-        return shopping.groupby(dates).size().reindex(daily.index, fill_value=0)
-
-    shop_columns = [c for c in daily.columns if c.startswith("shop_") or c == "n_shop_sites"]
-    combined = daily.drop(columns=shop_columns)
-    covered = parse_safari.covered_days(safari, daily.index)
-    from_chrome, from_safari = shopping_per_day(chrome), shopping_per_day(safari)
-    combined.insert(0, "shop_visits", from_chrome + from_safari)
-    combined.insert(1, "shop_day", (combined["shop_visits"] > 0).astype(int))
-    combined.insert(2, "shop_visits_chrome", from_chrome)
-    combined.insert(3, "shop_visits_safari", from_safari.where(covered == 1).astype("Int64"))
-    combined.insert(4, "safari_covered", covered)
-    return combined
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--raw", default=ROOT / "data" / "raw", type=Path)
-    parser.add_argument("--exams", default=ROOT / "data" / "exam_calendar.csv", type=Path)
+    parser.add_argument("--exams", default=ROOT / "data" / "raw" / "sinavlar.csv", type=Path)
     parser.add_argument("--out", default=ROOT / "data" / "processed" / "daily.csv", type=Path)
     args = parser.parse_args()
     daily = build(args.raw, args.exams)
     daily.to_csv(args.out)
     print(f"\nWrote {args.out}: {len(daily)} days, {daily['exam_period'].sum()} in an exam period, "
           f"{(daily['shop_visits'] > 0).sum()} with a shopping visit.")
-    combined = build_combined(args.raw, daily)
-    if combined is not None:
-        path = args.out.with_name(args.out.stem + "_combined.csv")
-        combined.to_csv(path)
-        print(f"Wrote {path}: Safari covers {combined['safari_covered'].sum()} of the {len(combined)} days.")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ def simulate(exam_to_ig=0.0, ig_to_shop=0.0, exam_to_shop=0.0, seed=1, days=730)
     ig = np.log2(daily["ig_total"].to_numpy() + 1)
     daily["shop_visits"] = rng.poisson(np.exp(1.0 + ig_to_shop * (ig - 3.5) + exam_to_shop * period + mood()))
     daily["other_visits"] = rng.poisson(50, days)
+    daily["chrome_covered"] = (np.arange(days) >= 60).astype(int)
     return daily
 
 
