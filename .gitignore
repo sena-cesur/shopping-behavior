@@ -14,3 +14,7 @@ venv/
 # Sistem dosyaları
 .DS_Store
 Thumbs.db
+
+# Kişisel: ziyaret edilen mağazalar ve sınav notları
+data/shop_sites.txt
+data/processed/exams.csv
